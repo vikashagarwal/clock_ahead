@@ -1,0 +1,59 @@
+name: Ruby and database tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Ruby ${{ matrix.ruby }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04]
+        ruby: ["2.7", "3.0", "3.1", "3.2", "3.3", "3.4", "4.0"]
+        include:
+          - { os: ubuntu-24.04, ruby: "3.4" }
+          - { os: macos-latest, ruby: "3.4" }
+    env:
+      BUNDLE_WITHOUT: servers
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: ${{ matrix.ruby }}
+          bundler-cache: true
+      - run: bundle exec rake test
+
+  databases:
+    name: ${{ matrix.mysql }} and postgres:17
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        mysql: ["mysql:8.4", "mariadb:11"]
+    services:
+      mysql:
+        image: ${{ matrix.mysql }}
+        env:
+          MYSQL_ROOT_PASSWORD: test
+        ports: ["3306:3306"]
+        options: --health-cmd "bash -c 'echo > /dev/tcp/127.0.0.1/3306'" --health-interval 3s --health-retries 40
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -h 127.0.0.1" --health-interval 3s --health-retries 40
+    env:
+      CLOCK_AHEAD_TEST_MYSQL: 127.0.0.1
+      CLOCK_AHEAD_TEST_POSTGRES: 127.0.0.1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "3.4"
+          bundler-cache: true
+      - run: bundle exec ruby -Ilib -Itest test/database_test.rb
